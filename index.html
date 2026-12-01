@@ -269,13 +269,22 @@
         </div>
         -->
 
-        <button id="step1Cta" onclick="submitStep1()" disabled
+        <button id="step1Cta" type="button" onclick="submitStep1()" disabled
           class="cta-btn w-full h-[52px] bg-brand hover:bg-brand-hover text-white text-base font-bold rounded-xl flex items-center justify-center gap-2 transition-all hover:-translate-y-px hover:shadow-md active:translate-y-0"
           style="letter-spacing:0.01em;">
-          See Pricing <span class="cta-arrow text-lg">→</span>
+          <span id="step1CtaLabel">See Pricing</span> <span class="cta-arrow text-lg">→</span>
         </button>
+        <div id="step1SubmitError" hidden class="mt-3 rounded-xl border-2 border-slate-200 p-3.5 text-slate-800">
+          <p id="step1SubmitErrorMessage" role="alert" tabindex="-1" class="text-[15px] font-semibold">We couldn’t confirm that your details were saved.</p>
+          <div class="mt-2 text-[15px]">
+            <button id="step1ContinueOnline" type="button" onclick="continueToBooking()" class="underline">
+              Continue to online booking
+            </button>
+            <p>Need help? Call <a href="tel:+16477244456" class="underline">(647) 724-4456</a>.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-between mt-3">
-          <button onclick="goStep1a()" class="text-[13px] text-slate-400 hover:text-slate-600 transition-colors">← Back</button>
+          <button id="step1Back" type="button" onclick="goStep1a()" class="text-[13px] text-slate-400 hover:text-slate-600 transition-colors">← Back</button>
           <p class="text-[13px] text-slate-400 flex items-center gap-1">
             <iconify-icon icon="lucide:lock" width="13" height="13"></iconify-icon>
             Your info is private.
@@ -776,6 +785,8 @@
 
     // ── State ────────────────────────────────────────────────────────
     let firstName             = '';
+    let step1Submitting = false;
+    let step1SkipIntake = false;
     let lastName              = '';
     let selectedLocation      = null;
     let selectedCityName      = '';
@@ -869,7 +880,7 @@
       const email = document.getElementById('email').value.trim();
       const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
       const ready = phone.length >= 10 && emailValid;
-      document.getElementById('step1Cta').disabled = !ready;
+      document.getElementById('step1Cta').disabled = step1Submitting || !ready;
       // if (emailValid) maybeShowCoupon(selectedService); // COUPON — temporarily disabled
     }
 
@@ -954,42 +965,103 @@
     }
 
     // ── Submit ───────────────────────────────────────────────────────
-    function submitStep1() {
-      if (!validate()) return;
-      const phone    = document.getElementById('phone').value;
-      const email    = document.getElementById('email').value.trim();
-      const rawPhone = phone.replace(/\D/g, '');
-      gtag('event', 'form_submitted', { city: selectedCityName });
-      // Capture the lead into the itsGLO portal (lead funnel).
-      // keepalive:true so it survives the redirect below; failure is
-      // swallowed so it can never block the customer's booking.
-      fetch(LEAD_INTAKE_URL, {
-        method: 'POST',
-        mode: 'cors',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json', 'X-Intake-Key': LEAD_INTAKE_KEY },
-        body: JSON.stringify({
-          firstName: firstName,
-          lastName: lastName,
-          fullName: `${firstName} ${lastName}`,
-          email: email,
-          phone: phone,
-          service_type: selectedServiceName,
-          city: selectedCityName,
-          location: selectedLocation,
-          src: new URLSearchParams(location.search).get('src') || '',
-          company_url: (document.getElementById('company_url') || {}).value || '',
-        }),
-      }).catch(() => { try { gtag('event', 'lead_capture_failed', { endpoint: 'portal' }); } catch (e) {} });
+    function bookingUrl(phone, email) {
       const parts = [
         `location=${selectedLocation}`,
         `f_name=${encodeURIComponent(firstName)}`,
         `l_name=${encodeURIComponent(lastName)}`,
-        `phone=${rawPhone}`,
+        `phone=${phone.replace(/\D/g, '')}`,
         `email=${encodeURIComponent(email)}`,
         ...(selectedService ? [`service_id=${selectedService}`] : []),
       ];
-      window.location.href = `${BOOKING_URL}?${parts.join('&')}#elem_0_vi46`;
+      return `${BOOKING_URL}?${parts.join('&')}#elem_0_vi46`;
+    }
+
+    function openBooking(url) {
+      window.location.href = url;
+    }
+
+    function continueToBooking() {
+      if (step1Submitting || !validate()) return;
+      const phone = document.getElementById('phone').value;
+      const email = document.getElementById('email').value.trim();
+      openBooking(bookingUrl(phone, email));
+    }
+
+    function setStep1Submitting(submitting) {
+      step1Submitting = submitting;
+      document.getElementById('phone').readOnly = submitting;
+      document.getElementById('email').readOnly = submitting;
+      document.getElementById('step1Back').disabled = submitting;
+      document.getElementById('step1Cta').setAttribute('aria-busy', String(submitting));
+      checkStep1Cta();
+    }
+
+    async function submitStep1() {
+      if (step1Submitting) return;
+      if (step1SkipIntake) {
+        continueToBooking();
+        return;
+      }
+      if (!validate()) return;
+
+      const phone = document.getElementById('phone').value;
+      const email = document.getElementById('email').value.trim();
+      const redirect = bookingUrl(phone, email);
+      const error = document.getElementById('step1SubmitError');
+      const label = document.getElementById('step1CtaLabel');
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      error.hidden = true;
+      label.textContent = 'Saving details…';
+      setStep1Submitting(true);
+      try { gtag('event', 'form_submitted', { city: selectedCityName }); } catch (e) {}
+
+      let response;
+      try {
+        response = await fetch(LEAD_INTAKE_URL, {
+          method: 'POST',
+          mode: 'cors',
+          keepalive: true,
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', 'X-Intake-Key': LEAD_INTAKE_KEY },
+          body: JSON.stringify({
+            firstName: firstName,
+            lastName: lastName,
+            fullName: `${firstName} ${lastName}`,
+            email: email,
+            phone: phone,
+            service_type: selectedServiceName,
+            city: selectedCityName,
+            location: selectedLocation,
+            src: new URLSearchParams(location.search).get('src') || '',
+            company_url: (document.getElementById('company_url') || {}).value || '',
+          }),
+        });
+      } catch (e) {
+        // A lost response can mean the server already recorded the lead.
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      if (response?.status === 201) {
+        step1SkipIntake = true;
+        label.textContent = 'See Pricing';
+        setStep1Submitting(false);
+        openBooking(redirect);
+        return;
+      }
+
+      // Rejections can be retried. An uncertain result skips the lead POST
+      // on the next click so the visitor can book without duplicating it.
+      const rejected = response && response.status >= 400 && response.status < 500 && response.status !== 408;
+      step1SkipIntake = !rejected;
+      label.textContent = rejected ? 'Try again' : 'Continue to online booking';
+      document.getElementById('step1ContinueOnline').hidden = !rejected;
+      error.hidden = false;
+      setStep1Submitting(false);
+      document.getElementById('step1SubmitErrorMessage').focus();
+      try { gtag('event', 'lead_capture_failed', { endpoint: 'portal' }); } catch (e) {}
     }
 
     /* ── Multi-step functions — commented out while form is single-step ──────
