@@ -953,6 +953,21 @@
       return valid;
     }
 
+    // ── Lead source (#4278) ──────────────────────────────────────────
+    // Forward the ad tags this page was opened with so the portal knows which
+    // ad/campaign the lead came from. Read-only; never blocks the booking.
+    function leadAttribution() {
+      const out = {};
+      try {
+        const q = new URLSearchParams(location.search);
+        ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'fbclid']
+          .forEach(k => { const v = q.get(k); if (v) out[k] = v.slice(0, 200); });
+        out.landing_page = (location.origin + location.pathname).slice(0, 500);
+        if (document.referrer) out.referrer = document.referrer.slice(0, 500);
+      } catch (e) {}
+      return out;
+    }
+
     // ── Submit ───────────────────────────────────────────────────────
     function submitStep1() {
       if (!validate()) return;
@@ -978,6 +993,7 @@
           city: selectedCityName,
           location: selectedLocation,
           src: new URLSearchParams(location.search).get('src') || '',
+          attribution: leadAttribution(),
           company_url: (document.getElementById('company_url') || {}).value || '',
         }),
       }).catch(() => { try { gtag('event', 'lead_capture_failed', { endpoint: 'portal' }); } catch (e) {} });
