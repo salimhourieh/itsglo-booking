@@ -2,6 +2,20 @@
 <html lang="en">
 
 <head>
+  <!-- #4922 clickjacking defence. book. is on GitHub Pages, which cannot send an
+       X-Frame-Options or CSP frame-ancestors response header (and frame-ancestors
+       is ignored in a <meta> CSP), so break out of any frame this form is loaded
+       in. Proper fix is a Cloudflare edge header (see #4922); this is the stopgap.
+       Inline script/style are allowed by the CSP below ('unsafe-inline'). -->
+  <style id="antiClickjack">html{display:none !important;}</style>
+  <script>
+    if (self === top) {
+      var s = document.getElementById("antiClickjack");
+      s.parentNode.removeChild(s);
+    } else {
+      top.location = self.location;
+    }
+  </script>
   <!-- Security: only the hosts this page needs may run code or receive data. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://code.iconify.design https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net; connect-src 'self' https://itsglo-backend-va.onrender.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://api.iconify.design https://api.simplesvg.com https://api.unisvg.com; object-src 'none'; base-uri 'none'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
