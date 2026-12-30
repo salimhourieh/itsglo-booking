@@ -2,6 +2,20 @@
 <html lang="en">
 
 <head>
+  <!-- #4922 clickjacking defence. book. is served by GitHub Pages, which cannot
+       send X-Frame-Options / CSP frame-ancestors response headers, so this
+       booking form breaks out of any frame it is loaded into. The proper edge
+       fix is a Cloudflare Transform Rule adding those headers (see issue #4922);
+       this script is the in-repo defence-in-depth until that is in place. -->
+  <style id="antiClickjack">html{display:none !important;}</style>
+  <script>
+    if (self === top) {
+      var s = document.getElementById("antiClickjack");
+      s.parentNode.removeChild(s);
+    } else {
+      top.location = self.location;
+    }
+  </script>
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-EFL5KHBP13"></script>
   <script>
